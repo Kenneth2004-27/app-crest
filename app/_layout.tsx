@@ -11,7 +11,7 @@ import Head from "expo-router/head";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
-import { Platform, View, StyleSheet } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import "react-native-reanimated";
 import "../global.css";
 
@@ -87,9 +87,12 @@ export default function RootLayout() {
               name="auth/login"
               options={{ title: "Login", headerShown: false }}
             />
-            <Stack.Screen name="adminAuth/login" options ={{ title: "Admin Login", headerShown: false}}/>
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
             <Stack.Screen name="+not-found" options={{ headerShown: false }} />
+             <Stack.Screen
+              name="auth/signup"
+              options={{ title: "Sign Up", headerShown: false }}
+            />
           </Stack>
           <StatusBar style="auto" />
         </>

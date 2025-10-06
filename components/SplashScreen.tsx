@@ -86,7 +86,7 @@ export function SplashScreen({ onAnimationComplete }) {
   }, []);
 
   // Animated text effect
-  const text = "EduConnect";
+  const text = "Crest";
   const animatedText = text.split("").map((char, index) => {
     const opacity = textAnim.interpolate({
       inputRange: [0, 1],
@@ -165,7 +165,7 @@ export function SplashScreen({ onAnimationComplete }) {
           }}
         >
           <Image
-            source={require("@/assets/images/education-logo.png")}
+            source={require("@/assets/images/crest_logo.png")}
             style={styles.logo} 
             resizeMode="contain"
             accessibilityLabel="EduConnect logo"
@@ -190,7 +190,7 @@ export function SplashScreen({ onAnimationComplete }) {
               },
             ]}
           >
-            Your Career Path Guide 
+            Glass & Aluminum
           </Animated.Text>
         </Animated.View>
       </View>

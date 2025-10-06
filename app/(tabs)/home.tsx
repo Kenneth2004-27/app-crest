@@ -1,445 +1,555 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  View, 
-  Text, 
-  ScrollView, 
+import {
+  View,
+  Text,
+  ScrollView,
   TouchableOpacity,
-  useWindowDimensions,
-  Platform,
-  ActivityIndicator
+  StyleSheet,
+  Image,
+  Alert,
+  TextInput, // ✅ added this
 } from 'react-native';
-import { 
-  Bot, 
-  BookOpen, 
-  GraduationCap, 
-  Lightbulb, 
-  Rocket, 
-  BarChart2,
-  ChevronRight,
-  MessageSquare,
+import {
+  Bell,
+  User,
+  Search,
+  Package,
+  ShoppingCart,
   Clock,
-  Bookmark,
-  Star,
-  HelpCircle
+  MapPin,
 } from 'lucide-react-native';
 import { Link } from 'expo-router';
-
-// Skeleton Loader Component
-const SkeletonLoader = ({ width, height, borderRadius = 4, style = {}, children }) => {
-  return (
-    <View 
-      className="bg-gray-100 dark:bg-gray-800 mb-2  overflow-hidden"
-      style={[{ width, height, borderRadius }, style]}
-    >
-      <View className="w-full h-full mb-2  bg-gray-200 dark:bg-gray-700" style={{ opacity: 0.5 }}>
-        {children}
-      </View>
-    </View>
-  );
-};
-
-// Skeleton with pulse animation
-const SkeletonPulse = () => {
-  return (
-    <View className="absolute top-0 left-0 mb-2  right-0 bottom-0 bg-gray-300 dark:bg-gray-600 opacity-20" 
-      style={{
-        animationDuration: '1.5s',
-        animationIterationCount: 'infinite',
-        animationTimingFunction: 'ease-in-out',
-        animationKeyframes: {
-          '0%': { opacity: 0.2 },
-          '50%': { opacity: 0.4 },
-          '100%': { opacity: 0.2 },
-        }
-      }}
-    />
-  );
-};
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { supabase } from '../Integration/supabase/client';
 
 export default function Home() {
-  const { width } = useWindowDimensions();
   const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('recommended');
+  const [userData, setUserData] = useState(null);
+  const [orders, setOrders] = useState([]);
+  const [favorites, setFavorites] = useState(0);
+  const [pendingOrders, setPendingOrders] = useState(0);
+  const [recommended, setRecommended] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
-  const isWeb = Platform.OS === 'web';
-  const isLargeWeb = isWeb && width >= 1024;
-  const isMobile = !isWeb || width < 768;
+  // ✅ Filter products dynamically
+  const filteredProducts = recommended.filter(
+    (product) =>
+      product.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      product.category.toLowerCase().includes(searchQuery.toLowerCase())
+  );
 
-  // Mock data - replace with your actual data
-  const recommendedStrands = [
-    { id: '1', name: 'STEM', match: 92, description: 'Science, Technology, Engineering, and Mathematics' },
-    { id: '2', name: 'HUMSS', match: 85, description: 'Humanities and Social Sciences' },
-    { id: '3', name: 'ABM', match: 78, description: 'Accountancy, Business, and Management' },
-  ];
+  // ✅ Fetch User
+  const fetchUser = async () => {
+    try {
+      const userId = await AsyncStorage.getItem('user_id');
+      if (!userId) {
+        console.warn('⚠️ No user_id found in AsyncStorage');
+        return null;
+      }
 
-  const quickLinks = [
-    { icon: <BookOpen size={20} color="#4F46E5" />, title: 'Learning Resources', screen: 'resources' },
-    { icon: <GraduationCap size={20} color="#4F46E5" />, title: 'Career Paths', screen: 'careers' },
-    { icon: <Lightbulb size={20} color="#4F46E5" />, title: 'Skill Assessment', screen: 'assessment' },
-    { icon: <Rocket size={20} color="#4F46E5" />, title: 'Goal Setting', screen: 'goals' },
-  ];
+      const { data, error } = await supabase
+        .from('admin_users')
+        .select('id, firstname, lastname, role')
+        .eq('id', userId)
+        .maybeSingle();
 
-  const recentActivities = [
-    { id: '1', icon: <MessageSquare size={16} color="#666" />, title: 'Career chat with AI', time: '2 hours ago' },
-    { id: '2', icon: <Bookmark size={16} color="#666" />, title: 'Saved STEM resources', time: 'Yesterday' },
-    { id: '3', icon: <Star size={16} color="#666" />, title: 'Completed assessment', time: '3 days ago' },
-  ];
+      if (error) throw error;
+      if (!data) return null;
 
+      setUserData(data);
+      return data;
+    } catch (err) {
+      console.error('❌ Error fetching user:', err.message);
+      return null;
+    }
+  };
+
+  // ✅ Fetch Orders (based on full name of logged-in user)
+  const fetchOrders = async (user) => {
+    try {
+      if (!user) return;
+
+      const fullName = `${user.firstname} ${user.lastname}`;
+
+      const { data, error } = await supabase
+        .from('quotations')
+        .select(
+          'id, customer_name, glass_type, thickness, service_mode, status, estimated_price, notes, created_at'
+        )
+        .eq('customer_name', fullName)
+        .order('created_at', { ascending: false })
+        .limit(5);
+
+      if (error) throw error;
+
+      setOrders(data || []);
+
+      const pending =
+        data?.filter((order) => order.status === 'pending').length || 0;
+      setPendingOrders(pending);
+    } catch (error) {
+      console.error('❌ Error fetching orders:', error.message);
+    }
+  };
+
+  // ✅ Fetch Recommended Products
+  const fetchRecommended = async () => {
+    setLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from('products')
+        .select('id, name, description, price, image_url, category')
+        .order('created_at', { ascending: false })
+        .limit(5);
+
+      if (error) {
+        Alert.alert('Error', 'Failed to load recommended products');
+        return;
+      }
+
+      setRecommended(data || []);
+    } catch (error) {
+      Alert.alert('Error', 'Something went wrong');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ✅ Load everything on mount
   useEffect(() => {
-    // Simulate loading delay
-    const timer = setTimeout(() => {
+    const loadData = async () => {
+      setIsLoading(true);
+      const user = await fetchUser();
+      if (user) {
+        await fetchOrders(user);
+      }
+      await fetchRecommended();
       setIsLoading(false);
-    }, 1500);
+    };
 
-    return () => clearTimeout(timer);
+    loadData();
   }, []);
 
   if (isLoading) {
     return (
-      <ScrollView className={`flex-1 p-4 bg-white dark:bg-gray-900 ${isLargeWeb ? 'pl-2' : ''}`}>
-        {/* Welcome Section Skeleton */}
-        <View className="flex-row justify-between items-center mb-6">
-          <View>
-            <SkeletonLoader width={120} height={24}>
-              <SkeletonPulse />
-            </SkeletonLoader>
-            <SkeletonLoader width={180} height={32} className="mt-2">
-              <SkeletonPulse />
-            </SkeletonLoader>
-          </View>
-          <SkeletonLoader width={150} height={40} borderRadius={20}>
-            <SkeletonPulse />
-          </SkeletonLoader>
-        </View>
-
-        {/* Quick Links Skeleton */}
-        <View className="mb-8">
-          <SkeletonLoader width={120} height={24} className="mb-4">
-            <SkeletonPulse />
-          </SkeletonLoader>
-          <View className={`flex-row ${isMobile ? 'flex-wrap' : 'justify-between'} gap-3`}>
-            {[1, 2, 3, 4].map((_, index) => (
-              <SkeletonLoader 
-                key={index} 
-                width={isMobile ? '48%' : '23%'} 
-                height={100} 
-                borderRadius={12}
-              >
-                <SkeletonPulse />
-                <View className="absolute top-4 left-0 right-0 items-center">
-                  <SkeletonLoader width={32} height={32} borderRadius={16}>
-                    <SkeletonPulse />
-                  </SkeletonLoader>
-                </View>
-                <View className="absolute bottom-4 left-0 right-0 px-2">
-                  <SkeletonLoader width="80%" height={16} borderRadius={4} className="mx-auto">
-                    <SkeletonPulse />
-                  </SkeletonLoader>
-                </View>
-              </SkeletonLoader>
-            ))}
-          </View>
-        </View>
-
-        {/* Strand Recommendations Skeleton */}
-        <View className="mb-8">
-          <View className="flex-row justify-between items-center mb-4">
-            <SkeletonLoader width={180} height={24}>
-              <SkeletonPulse />
-            </SkeletonLoader>
-            <SkeletonLoader width={80} height={20}>
-              <SkeletonPulse />
-            </SkeletonLoader>
-          </View>
-          
-          {/* Tab Skeleton */}
-          <SkeletonLoader width="100%" height={48} borderRadius={8} className="mb-4">
-            <SkeletonPulse />
-          </SkeletonLoader>
-          
-          {/* Strand Cards Skeleton */}
-          <View className="gap-3">
-            {[1, 2, 3].map((_, index) => (
-              <SkeletonLoader key={index} width="100%" height={120} borderRadius={12}>
-                <SkeletonPulse />
-                <View className="absolute top-4 left-4 right-4 flex-row justify-between">
-                  <SkeletonLoader width={80} height={24}>
-                    <SkeletonPulse />
-                  </SkeletonLoader>
-                  <SkeletonLoader width={60} height={24} borderRadius={12}>
-                    <SkeletonPulse />
-                  </SkeletonLoader>
-                </View>
-                <View className="absolute top-14 left-4 right-4">
-                  <SkeletonLoader width="90%" height={16} className="mb-2">
-                    <SkeletonPulse />
-                  </SkeletonLoader>
-                  <SkeletonLoader width="70%" height={16}>
-                    <SkeletonPulse />
-                  </SkeletonLoader>
-                </View>
-                <View className="absolute bottom-4 left-4">
-                  <SkeletonLoader width={100} height={16}>
-                    <SkeletonPulse />
-                  </SkeletonLoader>
-                </View>
-              </SkeletonLoader>
-            ))}
-          </View>
-        </View>
-
-        {/* Recent Activity Skeleton */}
-        <View className="mb-8">
-          <View className="flex-row justify-between items-center mb-4">
-            <SkeletonLoader width={120} height={24}>
-              <SkeletonPulse />
-            </SkeletonLoader>
-            <SkeletonLoader width={80} height={20}>
-              <SkeletonPulse />
-            </SkeletonLoader>
-          </View>
-          <View className="gap-2">
-            {[1, 2, 3].map((_, index) => (
-              <SkeletonLoader key={index} width="100%" height={60} borderRadius={8}>
-                <SkeletonPulse />
-                <View className="absolute left-3 top-3">
-                  <SkeletonLoader width={32} height={32} borderRadius={16}>
-                    <SkeletonPulse />
-                  </SkeletonLoader>
-                </View>
-                <View className="absolute left-16 top-3">
-                  <SkeletonLoader width={120} height={16} className="mb-1">
-                    <SkeletonPulse />
-                  </SkeletonLoader>
-                  <SkeletonLoader width={80} height={12}>
-                    <SkeletonPulse />
-                  </SkeletonLoader>
-                </View>
-                <View className="absolute right-3 top-3">
-                  <SkeletonLoader width={24} height={24} borderRadius={12}>
-                    <SkeletonPulse />
-                  </SkeletonLoader>
-                </View>
-              </SkeletonLoader>
-            ))}
-          </View>
-        </View>
-
-        {/* Stats Overview Skeleton */}
-        <View className="mb-8">
-          <SkeletonLoader width={180} height={24} className="mb-4">
-            <SkeletonPulse />
-          </SkeletonLoader>
-          <View className={`flex-row ${isMobile ? 'flex-col' : 'flex-row'} gap-3`}>
-            {[1, 2, 3].map((_, index) => (
-              <SkeletonLoader key={index} width={isMobile ? '100%' : '32%'} height={120} borderRadius={12}>
-                <SkeletonPulse />
-                <View className="absolute top-4 left-0 right-0 items-center">
-                  <SkeletonLoader width={32} height={32} borderRadius={16}>
-                    <SkeletonPulse />
-                  </SkeletonLoader>
-                </View>
-                <View className="absolute top-16 left-0 right-0 items-center">
-                  <SkeletonLoader width={60} height={32}>
-                    <SkeletonPulse />
-                  </SkeletonLoader>
-                </View>
-                <View className="absolute bottom-4 left-0 right-0 px-2">
-                  <SkeletonLoader width="80%" height={16} borderRadius={4} className="mx-auto">
-                    <SkeletonPulse />
-                  </SkeletonLoader>
-                </View>
-              </SkeletonLoader>
-            ))}
-          </View>
-        </View>
-      </ScrollView>
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+        <Text>Loading...</Text>
+      </View>
     );
   }
 
   return (
-    <ScrollView className={`flex-1 p-4 bg-white dark:bg-gray-900 ${isLargeWeb ? 'p-4' : ''}`}>
-      {/* Welcome Section */}
-      <View className="flex-row justify-between items-center mb-6">
+    <ScrollView style={styles.container}>
+      {/* Header */}
+      <View style={styles.header}>
         <View>
-          <Text className="text-lg text-gray-900 dark:text-white">
-            Welcome back,
+          <Text style={styles.greeting}>
+            {userData
+              ? `Welcome back, ${userData.firstname} ${userData.lastname}! 👋`
+              : 'Welcome back!'}
           </Text>
-          <Text className="text-2xl font-semibold text-indigo-600 dark:text-indigo-400">
-            Student!
+          <Text style={styles.subtitle}>
+            What would you like to order today?
           </Text>
         </View>
-        <TouchableOpacity 
-          className="flex-row items-center bg-indigo-600 py-2 px-4 rounded-full gap-2"
-          activeOpacity={0.8}
-        >
-          <Bot size={24} color="#fff" />
-          <Text className="text-white font-medium">AI Assistant</Text>
-        </TouchableOpacity>
+        <Link href="/profile" asChild>
+          <TouchableOpacity style={styles.profileSection}>
+            <Bell size={20} color="#6b7280" />
+            <View style={styles.avatar}>
+              <User size={16} color="#ffffff" />
+            </View>
+          </TouchableOpacity>
+        </Link>
       </View>
 
-      {/* Quick Links */}
-      <View className="mb-8">
-        <Text className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-          Quick Access
-        </Text>
-        <View className={`flex-row ${isMobile ? 'flex-wrap' : 'justify-between'} gap-3`}>
-          {quickLinks.map((link, index) => (
-            <Link href={`/${link.screen}`} key={index} asChild>
-              <TouchableOpacity 
-                className={`${isMobile ? 'w-[48%]' : 'flex-1'} items-center p-4 rounded-xl bg-indigo-50 dark:bg-gray-800`}
-                activeOpacity={0.7}
+      {/* ✅ Search Bar */}
+      <View style={styles.searchBar}>
+        <Search size={20} color="#9ca3af" />
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Search products..."
+          placeholderTextColor="#9ca3af"
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+        />
+      </View>
+
+      {/* Stats */}
+      <View style={styles.statsGrid}>
+        <Link href="/orders" asChild>
+          <TouchableOpacity style={styles.statCard}>
+            <View style={[styles.statIcon, { backgroundColor: '#eef2ff' }]}>
+              <Package size={20} color="#4F46E5" />
+            </View>
+            <Text style={styles.statNumber}>{pendingOrders}</Text>
+            <Text style={styles.statLabel}>Pending Orders</Text>
+          </TouchableOpacity>
+        </Link>
+
+        <Link href="/products" asChild>
+          <TouchableOpacity style={styles.statCard}>
+            <View style={[styles.statIcon, { backgroundColor: '#f0fdf4' }]}>
+              <ShoppingCart size={20} color="#16a34a" />
+            </View>
+            <Text style={styles.statNumber}>{favorites}</Text>
+            <Text style={styles.statLabel}>Favorite Items</Text>
+          </TouchableOpacity>
+        </Link>
+      </View>
+
+      {/* Recent Orders */}
+      <View style={styles.section}>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Recent Orders</Text>
+          <Link href="/orders" asChild>
+            <TouchableOpacity>
+              <Text style={styles.seeAllText}>View All</Text>
+            </TouchableOpacity>
+          </Link>
+        </View>
+
+        <View style={styles.ordersList}>
+        {orders.length > 0 ? (
+          orders.slice(0, 3).map((order) => (
+            <View key={order.id} style={styles.orderItem}>
+              <View
+                style={[
+                  styles.orderImage,
+                  { justifyContent: 'center', alignItems: 'center' },
+                ]}
               >
-                <View className="mb-2">
-                  {link.icon}
-                </View>
-                <Text className="text-sm font-medium text-gray-900 dark:text-white text-center">
-                  {link.title}
+                <Text style={{ fontSize: 12, color: '#6b7280' }}>🪟</Text>
+              </View>
+              <View style={styles.orderInfo}>
+                <Text style={styles.orderName}>
+                  {order.glass_type} ({order.thickness})
                 </Text>
-              </TouchableOpacity>
-            </Link>
-          ))}
-        </View>
+                <Text style={styles.orderRestaurant}>{order.service_mode}</Text>
+                <View style={styles.orderStatus}>
+                  <Clock
+                    size={12}
+                    color={order.status === 'pending' ? '#d97706' : '#16a34a'}
+                  />
+                  <Text
+                    style={[
+                      styles.statusText,
+                      {
+                        color:
+                          order.status === 'pending' ? '#d97706' : '#16a34a',
+                      },
+                    ]}
+                  >
+                    {order.status}
+                  </Text>
+                </View>
+              </View>
+              <Text style={styles.orderPrice}>${order.estimated_price ?? 0}</Text>
+            </View>
+          ))
+        ) : (
+          <Text style={{ textAlign: 'center', color: '#6b7280' }}>
+            No recent orders
+          </Text>
+        )}
+      </View>
       </View>
 
-      {/* Strand Recommendations */}
-      <View className="mb-8">
-        <View className="flex-row justify-between items-center mb-4">
-          <Text className="text-lg font-semibold text-gray-900 dark:text-white">
-            Your Recommended Strands
-          </Text>
-          <Link href="/path" asChild>
-            <TouchableOpacity className="flex-row items-center gap-1" activeOpacity={0.7}>
-              <Text className="text-sm font-medium text-indigo-600 dark:text-indigo-400">
-                See all
-              </Text>
-              <ChevronRight size={16} color="#4F46E5" />
+      {/* ✅ Recommended Products (filtered by search) */}
+      <View style={styles.section}>
+        <View style={styles.sectionHeader}>
+          <Text style={styles.sectionTitle}>Recommended For You</Text>
+          <Link href="/products" asChild>
+            <TouchableOpacity>
+              <Text style={styles.seeAllText}>Browse All</Text>
             </TouchableOpacity>
           </Link>
         </View>
 
-        <View className="flex-row bg-gray-100 dark:bg-gray-800 rounded-lg p-1 mb-4">
-          <TouchableOpacity 
-            className={`flex-1 items-center py-2 rounded ${activeTab === 'recommended' ? 'bg-indigo-600 shadow' : ''}`}
-            onPress={() => setActiveTab('recommended')}
-            activeOpacity={0.7}
-          >
-            <Text className={`text-sm font-medium ${activeTab === 'recommended' ? 'text-white' : 'text-gray-900 dark:text-white'}`}>
-              Recommended
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity 
-            className={`flex-1 items-center py-2 rounded ${activeTab === 'all' ? 'bg-indigo-600 shadow' : ''}`}
-            onPress={() => setActiveTab('all')}
-            activeOpacity={0.7}
-          >
-            <Text className={`text-sm font-medium ${activeTab === 'all' ? 'text-white' : 'text-gray-900 dark:text-white'}`}>
-              All Strands
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        <View className="gap-3">
-          {recommendedStrands.map((strand) => (
-            <View 
-              key={strand.id} 
-              className="p-4 rounded-xl bg-white dark:bg-gray-800 shadow-sm"
-            >
-              <View className="flex-row justify-between items-center mb-2">
-                <Text className="text-lg font-semibold text-indigo-600 dark:text-indigo-400">
-                  {strand.name}
-                </Text>
-                <View className="bg-green-100 py-1 px-2 rounded-full">
-                  <Text className="text-xs font-semibold text-green-600">{strand.match}% match</Text>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.horizontalScroll}
+        >
+          {filteredProducts.length > 0 ? (
+            filteredProducts.map((product) => (
+              <View key={product.id} style={styles.productCard}>
+                <Image
+                  source={{ uri: product.image_url }}
+                  style={styles.productImage}
+                />
+                <View style={styles.productInfo}>
+                  <Text style={styles.productName}>{product.name}</Text>
+                  <Text style={styles.productRestaurant}>
+                    {product.category}
+                  </Text>
+                  <Text style={styles.productPrice}>${product.price}</Text>
                 </View>
               </View>
-              <Text className="text-sm text-gray-600 dark:text-gray-300 mb-3">
-                {strand.description}
-              </Text>
-              <Link href={`/strand-details/${strand.id}`} asChild>
-                <TouchableOpacity className="flex-row items-center gap-1" activeOpacity={0.7}>
-                  <Text className="text-sm font-medium text-indigo-600 dark:text-indigo-400">
-                    View details
-                  </Text>
-                  <ChevronRight size={16} color="#4F46E5" />
-                </TouchableOpacity>
-              </Link>
-            </View>
-          ))}
-        </View>
+            ))
+          ) : (
+            <Text style={{ color: '#6b7280', marginTop: 10 }}>
+              No products found
+            </Text>
+          )}
+        </ScrollView>
       </View>
 
-      {/* Recent Activity */}
-      <View className="mb-8">
-        <View className="flex-row justify-between items-center mb-4">
-          <Text className="text-lg font-semibold text-gray-900 dark:text-white">
-            Recent Activity
+      {/* Address */}
+      <View style={styles.addressCard}>
+        <MapPin size={16} color="#6b7280" />
+        <View style={styles.addressInfo}>
+          <Text style={styles.addressLabel}>Delivery Address</Text>
+          <Text style={styles.addressText}>
+            123 Main St, New York, NY 10001
           </Text>
-          <Link href="/activity" asChild>
-            <TouchableOpacity className="flex-row items-center gap-1" activeOpacity={0.7}>
-              <Text className="text-sm font-medium text-indigo-600 dark:text-indigo-400">
-                See all
-              </Text>
-              <ChevronRight size={16} color="#4F46E5" />
-            </TouchableOpacity>
-          </Link>
         </View>
-
-        <View className="gap-2">
-          {recentActivities.map((activity) => (
-            <View 
-              key={activity.id} 
-              className="flex-row items-center p-3 rounded-lg bg-white dark:bg-gray-800 gap-3"
-            >
-              <View className="w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-700 items-center justify-center">
-                {activity.icon}
-              </View>
-              <View className="flex-1">
-                <Text className="text-sm font-medium text-gray-900 dark:text-white mb-1">
-                  {activity.title}
-                </Text>
-                <View className="flex-row items-center gap-1">
-                  <Clock size={12} color="#666" />
-                  <Text className="text-xs text-gray-600 dark:text-gray-300">
-                    {activity.time}
-                  </Text>
-                </View>
-              </View>
-              <HelpCircle size={16} color="#666" />
-            </View>
-          ))}
-        </View>
-      </View>
-
-      {/* Stats Overview */}
-      <View className="mb-8">
-        <Text className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-          Your Progress Overview
-        </Text>
-        <View className={`flex-row ${isMobile ? 'flex-col' : 'flex-row'} gap-3`}>
-          <View className={`${isMobile ? 'w-full' : 'flex-1'} items-center p-4 rounded-xl bg-white dark:bg-gray-800 shadow-sm`}>
-            <BarChart2 size={24} color="#4F46E5" />
-            <Text className="text-2xl font-semibold text-indigo-600 dark:text-indigo-400 my-2">85%</Text>
-            <Text className="text-sm text-gray-600 dark:text-gray-300 text-center">
-              Career Match
-            </Text>
-          </View>
-          <View className={`${isMobile ? 'w-full' : 'flex-1'} items-center p-4 rounded-xl bg-white dark:bg-gray-800 shadow-sm`}>
-            <BookOpen size={24} color="#4F46E5" />
-            <Text className="text-2xl font-semibold text-indigo-600 dark:text-indigo-400 my-2">12</Text>
-            <Text className="text-sm text-gray-600 dark:text-gray-300 text-center">
-              Resources Viewed
-            </Text>
-          </View>
-          <View className={`${isMobile ? 'w-full' : 'flex-1'} items-center p-4 rounded-xl bg-white dark:bg-gray-800 shadow-sm`}>
-            <GraduationCap size={24} color="#4F46E5" />
-            <Text className="text-2xl font-semibold text-indigo-600 dark:text-indigo-400 my-2">3</Text>
-            <Text className="text-sm text-gray-600 dark:text-gray-300 text-center">
-              Saved Paths
-            </Text>
-          </View>
-        </View>
+        <TouchableOpacity>
+          <Text style={styles.changeText}>Change</Text>
+        </TouchableOpacity>
       </View>
     </ScrollView>
   );
 }
+
+
+const styles = StyleSheet.create({
+  container: { 
+    flex: 1, 
+    backgroundColor: '#f9fafb', 
+    padding: 16 
+  },
+  loadingText: { 
+    textAlign: 'center', 
+    marginTop: 40, 
+    color: '#6b7280', 
+    fontSize: 16 
+  },
+
+  // Header
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 24,
+  },
+  greeting: {
+    fontSize: 24,
+    fontWeight: '700',
+    color: '#111827',
+    marginBottom: 4,
+  },
+  subtitle: {
+    fontSize: 16,
+    color: '#6b7280',
+  },
+  profileSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  avatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#4F46E5',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  // Search
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ffffff',
+    padding: 16,
+    borderRadius: 12,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+  },
+  searchPlaceholder: {
+    marginLeft: 8,
+    color: '#9ca3af',
+    fontSize: 16,
+  },
+
+  // Stats
+  statsGrid: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 24,
+  },
+  statCard: {
+    flex: 1,
+    backgroundColor: '#ffffff',
+    padding: 16,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  statIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  statNumber: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#111827',
+    marginBottom: 2,
+  },
+  statLabel: {
+    fontSize: 12,
+    color: '#6b7280',
+    textAlign: 'center',
+  },
+
+  // Sections
+  section: {
+    marginBottom: 24,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  seeAllText: {
+    fontSize: 14,
+    color: '#4F46E5',
+    fontWeight: '500',
+  },
+
+  // Orders List
+  ordersList: {
+    gap: 12,
+  },
+  orderItem: {
+    flexDirection: 'row',
+    backgroundColor: '#ffffff',
+    padding: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  orderImage: {
+    width: 50,
+    height: 50,
+    borderRadius: 8,
+    backgroundColor: '#e5e7eb',
+  },
+  orderInfo: {
+    flex: 1,
+    marginLeft: 12,
+  },
+  orderName: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#111827',
+    marginBottom: 2,
+  },
+  orderRestaurant: {
+    fontSize: 14,
+    color: '#6b7280',
+    marginBottom: 4,
+  },
+  orderStatus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  statusText: {
+    fontSize: 12,
+    color: '#d97706',
+    marginLeft: 4,
+  },
+  orderPrice: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#059669',
+  },
+
+  // Products
+  horizontalScroll: {
+    marginHorizontal: -16,
+    paddingHorizontal: 16,
+  },
+  productCard: {
+    width: 200,
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    marginRight: 12,
+    padding: 12,
+  },
+  productImage: {
+    width: '100%',
+    height: 120,
+    borderRadius: 8,
+    backgroundColor: '#e5e7eb',
+    marginBottom: 8,
+  },
+  productInfo: {
+    flex: 1,
+  },
+  productName: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#111827',
+    marginBottom: 2,
+  },
+  productRestaurant: {
+    fontSize: 12,
+    color: '#6b7280',
+    marginBottom: 4,
+  },
+  productRating: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  ratingText: {
+    fontSize: 12,
+    color: '#6b7280',
+    marginLeft: 4,
+  },
+  productPrice: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#059669',
+  },
+
+  // Address
+  addressCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ffffff',
+    padding: 16,
+    borderRadius: 12,
+    marginBottom: 20,
+  },
+  addressInfo: {
+    flex: 1,
+    marginLeft: 12,
+  },
+  addressLabel: {
+    fontSize: 12,
+    color: '#6b7280',
+    marginBottom: 2,
+  },
+  addressText: {
+    fontSize: 14,
+    color: '#374151',
+    fontWeight: '500',
+  },
+  changeText: {
+    fontSize: 14,
+    color: '#4F46E5',
+    fontWeight: '500',
+  },
+});

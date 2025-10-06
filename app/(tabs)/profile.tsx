@@ -1,158 +1,625 @@
-import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Image, ScrollView, Modal } from 'react-native';
-import { MaterialIcons, Feather, Ionicons, AntDesign } from '@expo/vector-icons';
+import React, { useState, useEffect } from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  Modal,
+  Alert,
+  ActivityIndicator,
+  StatusBar,
+  Animated,
+  Dimensions,
+  ScrollView,
+} from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useRouter } from "expo-router";
+import { FontAwesome5, Feather, MaterialIcons } from "@expo/vector-icons";
+import { supabase } from "../Integration/supabase/client";
 
-export default function ProfileScreen() {
-  const [isLogoutModalVisible, setLogoutModalVisible] = useState(false);
+const { width } = Dimensions.get("window");
 
-  // Mock user data
-  const user = {
-    name: 'Marcelo Rodrigo',
-    email: 'mage.rodrigo.swu@phinmaed.com',
-    phone: '09319887714',
-    avatar: 'https://randomuser.me/api/portraits/men/1.jpg',
-    joinDate: 'Joined January 2023',
+const ProfileScreen = () => {
+  const router = useRouter();
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [logoutModalVisible, setLogoutModalVisible] = useState(false);
+
+  const [userId, setUserId] = useState<string | null>(null);
+
+  // Profile fields
+const [username, setUsername] = useState("");
+const [email, setEmail] = useState("");
+const [role, setRole] = useState("");
+const [joinDate, setJoinDate] = useState("");
+const [fullname, setFullname] = useState(""); // ✅ NEW
+
+  // Animations
+  const fadeAnim = useState(new Animated.Value(0))[0];
+  const slideAnim = useState(new Animated.Value(50))[0];
+
+  useEffect(() => {
+    const loadUserFromStorage = async () => {
+      try {
+        const storedUserId = await AsyncStorage.getItem("user_id");
+        if (!storedUserId) {
+          router.replace("/auth/login");
+          return;
+        }
+        setUserId(storedUserId);
+        await fetchUserProfile(storedUserId);
+      } catch (err) {
+        console.error("Failed to load user profile:", err);
+        setError("Failed to load profile");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadUserFromStorage();
+  }, []);
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 800,
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 600,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, []);
+
+  const fetchUserProfile = async (id: string) => {
+  try {
+    const { data, error } = await supabase
+      .from("admin_users")
+      .select("id, username, firstname, lastname, email, role, created_at") // ✅ include firstname + lastname
+      .eq("id", id)
+      .single();
+
+    if (error) throw error;
+    if (!data) throw new Error("User not found");
+
+    setUsername(data.username || "");
+    setEmail(data.email || "");
+    setRole(data.role || "");
+
+    // ✅ Combine firstname + lastname
+    setFullname(`${data.firstname || ""} ${data.lastname || ""}`.trim());
+
+    if (data.created_at) {
+      const date = new Date(data.created_at);
+      setJoinDate(
+        date.toLocaleDateString("en-US", {
+          month: "long",
+          day: "numeric",
+          year: "numeric",
+        })
+      );
+    }
+  } catch (err: any) {
+    setError(err.message || "Failed to fetch profile");
+  }
+};
+
+  const handleSave = async () => {
+    if (!userId) return;
+
+    if (!username.trim()) {
+      Alert.alert("Validation", "Username cannot be empty");
+      return;
+    }
+
+    if (!email.trim() || !/\S+@\S+\.\S+/.test(email)) {
+      Alert.alert("Validation", "Please enter a valid email address");
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+
+    try {
+      const { error } = await supabase
+        .from("admin_users")
+        .update({
+          username: username.trim(),
+          email: email.trim(),
+        })
+        .eq("id", userId);
+
+      if (error) throw error;
+
+      Alert.alert("Success", "Profile updated successfully");
+    } catch (err: any) {
+      setError(err.message || "Failed to update profile");
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const showLogoutModal = () => setLogoutModalVisible(true);
-  const hideLogoutModal = () => setLogoutModalVisible(false);
-
-  const handleLogout = () => {
-    console.log('User logged out');
-    hideLogoutModal();
-    // Add navigation or auth logic here
+  const handleLogout = async () => {
+    await AsyncStorage.clear();
+    setLogoutModalVisible(false);
+    router.replace("/auth/login");
   };
+
+  const showLogoutConfirmation = () => {
+    setLogoutModalVisible(true);
+  };
+
+  if (loading) {
+    return (
+      <View className="flex-1 justify-center items-center bg-gradient-to-b from-indigo-50 to-white">
+        <StatusBar barStyle="dark-content" backgroundColor="#f8fafc" />
+        <View className="items-center">
+          <ActivityIndicator size="large" color="#6366f1" />
+          <Text className="text-gray-600 mt-4 text-lg font-medium">
+            Loading profile...
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  const getRoleColor = () => {
+    switch (role.toLowerCase()) {
+      case "admin":
+        return { bg: "#fef3c7", text: "#92400e", icon: "#d97706" };
+      case "manager":
+        return { bg: "#e0e7ff", text: "#3730a3", icon: "#4f46e5" };
+      case "moderator":
+        return { bg: "#d1fae5", text: "#065f46", icon: "#059669" };
+      default:
+        return { bg: "#f3f4f6", text: "#374151", icon: "#6b7280" };
+    }
+  };
+
+  const roleColors = getRoleColor();
 
   return (
-    <ScrollView className="flex-1 bg-gray-50">
-      <View className="w-full max-w-4xl mx-auto p-4 md:p-6">
-        {/* Profile Header */}
-        <View className="items-center mb-8">
-          <View className="relative">
-            <Image 
-              source={{ uri: user.avatar }} 
-              className="w-32 h-32 rounded-full border-4 border-white shadow-lg mb-4"
-            />
-            <TouchableOpacity className="absolute bottom-2 right-2 bg-blue-500 p-2 rounded-full">
-              <Feather name="edit-2" size={16} color="white" />
-            </TouchableOpacity>
-          </View>
-          <Text className="text-2xl font-bold text-gray-900">{user.name}</Text>
-          <Text className="text-gray-600 flex-row items-center">
-            <MaterialIcons name="email" size={16} color="#6b7280" className="mr-1" />
-            {user.email}
-          </Text>
-          <Text className="text-gray-500 text-sm mt-1 flex-row items-center">
-            <Feather name="calendar" size={14} color="#9ca3af" className="mr-1" />
-            {user.joinDate}
-          </Text>
-        </View>
+    <View style={{ flex: 1, backgroundColor: "#f8fafc" }}>
+  <StatusBar barStyle="dark-content" backgroundColor="#f8fafc" />
+  
+  {/* Header */}
+  <View style={{ 
+    backgroundColor: "white", 
+    paddingHorizontal: 20, 
+    paddingTop: 20, 
+    paddingBottom: 20,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 4,
+  }}>
+    <Text style={{ 
+      fontSize: 28, 
+      fontWeight: "800", 
+      color: "#1e293b",
+      marginBottom: 8,
+    }}>
+      Profile
+    </Text>
+    <Text style={{ 
+      fontSize: 16, 
+      color: "#64748b",
+    }}>
+      Manage your account information
+    </Text>
+  </View>
 
-        {/* Profile Information */}
-        <View className="bg-white rounded-xl shadow-sm p-6 mb-6">
-          <View className="flex-row items-center mb-4">
-            <Ionicons name="person-circle-outline" size={24} color="#4b5563" />
-            <Text className="text-lg font-semibold text-gray-800 ml-2">Personal Information</Text>
-          </View>
-          
-          <View className="border-b border-gray-100 pb-4 mb-4">
-            <Text className="text-gray-500 text-sm flex-row items-center">
-              <Feather name="user" size={16} color="#9ca3af" className="mr-1" />
-              Full Name
+  <ScrollView 
+    style={{ flex: 1 }}
+    showsVerticalScrollIndicator={false}
+    contentContainerStyle={{ padding: 20 }}
+  >
+    <Animated.View
+      style={{
+        opacity: fadeAnim,
+        transform: [{ translateY: slideAnim }],
+      }}
+    >
+      {/* Profile Card */}
+      <View style={{
+        backgroundColor: "white",
+        borderRadius: 20,
+        padding: 24,
+        marginBottom: 24,
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.1,
+        shadowRadius: 12,
+        elevation: 8,
+      }}>
+        <View style={{ 
+          flexDirection: "row", 
+          alignItems: "center", 
+          marginBottom: 20 
+        }}>
+          {/* Avatar Circle */}
+          <View style={{
+            width: 70,
+            height: 70,
+            borderRadius: 35,
+            backgroundColor: "#6366f1",
+            justifyContent: "center",
+            alignItems: "center",
+            marginRight: 16,
+          }}>
+            <Text style={{ 
+              fontSize: 24, 
+              fontWeight: "bold", 
+              color: "white" 
+            }}>
+              {(fullname || username).charAt(0).toUpperCase()}
             </Text>
-            <Text className="text-gray-800 mt-1">{user.name}</Text>
           </View>
           
-          <View className="border-b border-gray-100 pb-4 mb-4">
-            <Text className="text-gray-500 text-sm flex-row items-center">
-              <MaterialIcons name="email" size={16} color="#9ca3af" className="mr-1" />
-              Email
+          {/* User Info */}
+          <View style={{ flex: 1 }}>
+            {/* Full Name */}
+            <Text style={{ 
+              fontSize: 22, 
+              fontWeight: "700", 
+              color: "#1e293b",
+              marginBottom: fullname ? 2 : 4,
+            }}>
+              {fullname || username}
             </Text>
-            <Text className="text-gray-800 mt-1">{user.email}</Text>
-          </View>
-          
-          <View className="pb-2">
-            <Text className="text-gray-500 text-sm flex-row items-center">
-              <Feather name="phone" size={16} color="#9ca3af" className="mr-1" />
-              Phone
-            </Text>
-            <Text className="text-gray-800 mt-1">{user.phone}</Text>
-          </View>
-        </View>
 
-        {/* Settings */}
-        <View className="bg-white rounded-xl shadow-sm p-6 mb-6">
-          <View className="flex-row items-center mb-4">
-            <Ionicons name="settings-outline" size={24} color="#4b5563" />
-            <Text className="text-lg font-semibold text-gray-800 ml-2">Settings</Text>
-          </View>
-          
-          <TouchableOpacity className="py-3 border-b border-gray-100 flex-row items-center">
-            <Feather name="lock" size={20} color="#4b5563" className="mr-3" />
-            <Text className="text-gray-800 flex-1">Change Password</Text>
-            <Feather name="chevron-right" size={20} color="#d1d5db" />
-          </TouchableOpacity>
-          
-          <TouchableOpacity className="py-3 border-b border-gray-100 flex-row items-center">
-            <Ionicons name="notifications-outline" size={20} color="#4b5563" className="mr-3" />
-            <Text className="text-gray-800 flex-1">Notification Preferences</Text>
-            <Feather name="chevron-right" size={20} color="#d1d5db" />
-          </TouchableOpacity>
-          
-          <TouchableOpacity className="py-3 flex-row items-center">
-            <Feather name="shield" size={20} color="#4b5563" className="mr-3" />
-            <Text className="text-gray-800 flex-1">Privacy Settings</Text>
-            <Feather name="chevron-right" size={20} color="#d1d5db" />
-          </TouchableOpacity>
-        </View>
-
-        {/* Logout Button - Now more prominent */}
-        <TouchableOpacity 
-          className="bg-red-50 border mb-20 border-red-100 rounded-xl p-4 flex-row items-center justify-center mt-1"
-          onPress={showLogoutModal}
-        >
-          <AntDesign name="logout" size={20} color="#dc2626" className="mr-2" />
-          <Text className="text-red-600 font-medium">Log Out</Text>
-        </TouchableOpacity>
-
-        {/* Logout Confirmation Modal */}
-        <Modal
-          visible={isLogoutModalVisible}
-          transparent={true}
-          animationType="fade"
-          onRequestClose={hideLogoutModal}
-        >
-          <View className="flex-1 justify-center items-center bg-black/50 p-4">
-            <View className="bg-white rounded-xl p-6 w-full max-w-md">
-              <View className="items-center mb-4">
-                <View className="bg-red-100 p-3 rounded-full mb-3">
-                  <AntDesign name="logout" size={24} color="#dc2626" />
-                </View>
-                <Text className="text-xl font-bold text-gray-900">Confirm Logout</Text>
-              </View>
-              
-              <Text className="text-gray-600 text-center mb-6">
-                Are you sure you want to log out of your account?
+            {/* Username (if fullname exists) */}
+            {fullname && (
+              <Text style={{ 
+                fontSize: 14, 
+                color: "#94a3b8",
+                marginBottom: 4,
+              }}>
+                @{username}
               </Text>
-              
-              <View className="flex-row justify-between space-x-4">
-                <TouchableOpacity 
-                  className="flex-1 py-3 border border-gray-300 rounded-lg items-center"
-                  onPress={hideLogoutModal}
-                >
-                  <Text className="text-gray-800 font-medium">Cancel</Text>
-                </TouchableOpacity>
-                <TouchableOpacity 
-                  className="flex-1 py-3 bg-red-500 rounded-lg items-center"
-                  onPress={handleLogout}
-                >
-                  <Text className="text-white font-medium">Log Out</Text>
-                </TouchableOpacity>
-              </View>
+            )}
+
+            {/* Email */}
+            <Text style={{ 
+              fontSize: 15, 
+              color: "#64748b",
+              marginBottom: 8,
+            }}>
+              {email}
+            </Text>
+            
+            {/* Role Badge */}
+            <View style={{ 
+              flexDirection: "row", 
+              alignItems: "center",
+              backgroundColor: roleColors.bg,
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+              borderRadius: 16,
+              alignSelf: "flex-start",
+            }}>
+              <FontAwesome5 
+                name={role.toLowerCase() === "admin" ? "crown" : 
+                     role.toLowerCase() === "manager" ? "user-tie" : 
+                     role.toLowerCase() === "moderator" ? "shield-alt" : "user"} 
+                size={12} 
+                color={roleColors.icon} 
+              />
+              <Text style={{ 
+                marginLeft: 6, 
+                fontSize: 12, 
+                fontWeight: "600",
+                color: roleColors.text,
+                textTransform: "capitalize",
+              }}>
+                {role}
+              </Text>
             </View>
           </View>
-        </Modal>
+        </View>
+
+        {/* Joined Date */}
+        <View style={{
+          flexDirection: "row",
+          alignItems: "center",
+          paddingTop: 16,
+          borderTopWidth: 1,
+          borderTopColor: "#f1f5f9",
+        }}>
+          <Feather name="calendar" size={16} color="#94a3b8" />
+          <Text style={{ 
+            marginLeft: 8, 
+            fontSize: 14, 
+            color: "#64748b" 
+          }}>
+            Joined {joinDate}
+          </Text>
+        </View>
       </View>
-    </ScrollView>
+
+      {/* --- Edit Section --- */}
+      <View style={{
+        backgroundColor: "white",
+        borderRadius: 20,
+        padding: 24,
+        marginBottom: 24,
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.1,
+        shadowRadius: 12,
+        elevation: 8,
+      }}>
+        <Text style={{ 
+          fontSize: 18, 
+          fontWeight: "700", 
+          color: "#1e293b",
+          marginBottom: 20,
+        }}>
+          Edit Profile
+        </Text>
+
+        {/* Username Input */}
+        <View style={{ marginBottom: 20 }}>
+          <Text style={{ 
+            fontSize: 14, 
+            fontWeight: "600", 
+            color: "#374151",
+            marginBottom: 8,
+          }}>
+            Username
+          </Text>
+          <View style={{
+            flexDirection: "row",
+            alignItems: "center",
+            backgroundColor: "#f8fafc",
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: "#e2e8f0",
+            paddingHorizontal: 16,
+          }}>
+            <Feather name="user" size={20} color="#94a3b8" />
+            <TextInput
+              placeholder="Enter your username"
+              value={username}
+              onChangeText={setUsername}
+              style={{
+                flex: 1,
+                paddingVertical: 14,
+                paddingHorizontal: 12,
+                fontSize: 16,
+                color: "#1e293b",
+              }}
+              placeholderTextColor="#94a3b8"
+            />
+          </View>
+        </View>
+
+        {/* Email Input */}
+        <View style={{ marginBottom: 24 }}>
+          <Text style={{ 
+            fontSize: 14, 
+            fontWeight: "600", 
+            color: "#374151",
+            marginBottom: 8,
+          }}>
+            Email Address
+          </Text>
+          <View style={{
+            flexDirection: "row",
+            alignItems: "center",
+            backgroundColor: "#f8fafc",
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: "#e2e8f0",
+            paddingHorizontal: 16,
+          }}>
+            <Feather name="mail" size={20} color="#94a3b8" />
+            <TextInput
+              placeholder="Enter your email"
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              style={{
+                flex: 1,
+                paddingVertical: 14,
+                paddingHorizontal: 12,
+                fontSize: 16,
+                color: "#1e293b",
+              }}
+              placeholderTextColor="#94a3b8"
+            />
+          </View>
+        </View>
+
+        {/* Save Button */}
+        <TouchableOpacity
+          onPress={handleSave}
+          style={{
+            backgroundColor: saving ? "#93c5fd" : "#6366f1",
+            paddingVertical: 16,
+            borderRadius: 14,
+            alignItems: "center",
+            shadowColor: "#6366f1",
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.3,
+            shadowRadius: 8,
+            elevation: 4,
+          }}
+          disabled={saving}
+        >
+          {saving ? (
+            <ActivityIndicator size="small" color="white" />
+          ) : (
+            <Text style={{ 
+              color: "white", 
+              fontWeight: "700",
+              fontSize: 16,
+            }}>
+              Save Changes
+            </Text>
+          )}
+        </TouchableOpacity>
+      </View>
+
+      {/* Logout Button */}
+      <TouchableOpacity
+        onPress={showLogoutConfirmation}
+        style={{
+          backgroundColor: "white",
+          paddingVertical: 16,
+          borderRadius: 14,
+          alignItems: "center",
+          flexDirection: "row",
+          justifyContent: "center",
+          shadowColor: "#000",
+          shadowOffset: { width: 0, height: 2 },
+          shadowOpacity: 0.1,
+          shadowRadius: 8,
+          elevation: 4,
+          borderWidth: 1,
+          borderColor: "#fecaca",
+          marginBottom: 80, 
+        }}
+      >
+        <MaterialIcons name="logout" size={20} color="#ef4444" />
+        <Text style={{ 
+          color: "#ef4444", 
+          fontWeight: "700",
+          fontSize: 16,
+          marginLeft: 8,
+        }}>
+          Logout
+        </Text>
+      </TouchableOpacity>
+    </Animated.View>
+  </ScrollView>
+
+  {/* Logout Modal */}
+  <Modal
+    visible={logoutModalVisible}
+    transparent
+    animationType="fade"
+    onRequestClose={() => setLogoutModalVisible(false)}
+  >
+    <View
+      style={{
+        flex: 1,
+        backgroundColor: "rgba(0,0,0,0.5)",
+        justifyContent: "center",
+        alignItems: "center",
+        padding: 20,
+      }}
+    >
+      <Animated.View
+        style={{
+          backgroundColor: "white",
+          borderRadius: 24,
+          padding: 24,
+          width: "100%",
+          maxWidth: 350,
+          shadowColor: "#000",
+          shadowOffset: { width: 0, height: 8 },
+          shadowOpacity: 0.25,
+          shadowRadius: 16,
+          elevation: 8,
+          transform: [{ scale: fadeAnim }],
+        }}
+      >
+        <View style={{
+          backgroundColor: "#fef2f2",
+          width: 60,
+          height: 60,
+          borderRadius: 30,
+          justifyContent: "center",
+          alignItems: "center",
+          alignSelf: "center",
+          marginBottom: 16,
+        }}>
+          <MaterialIcons name="logout" size={28} color="#ef4444" />
+        </View>
+        
+        <Text style={{ 
+          fontSize: 20, 
+          fontWeight: "700", 
+          textAlign: "center",
+          marginBottom: 8,
+          color: "#1e293b",
+        }}>
+          Confirm Logout
+        </Text>
+        <Text style={{ 
+          fontSize: 15, 
+          color: "#64748b", 
+          textAlign: "center",
+          marginBottom: 24,
+          lineHeight: 22,
+        }}>
+          Are you sure you want to logout? You'll need to sign in again to access your account.
+        </Text>
+        <View style={{ 
+          flexDirection: "row", 
+          justifyContent: "space-between" 
+        }}>
+          <TouchableOpacity
+            onPress={() => setLogoutModalVisible(false)}
+            style={{
+              flex: 1,
+              backgroundColor: "#f8fafc",
+              paddingVertical: 14,
+              borderRadius: 12,
+              alignItems: "center",
+              marginRight: 12,
+              borderWidth: 1,
+              borderColor: "#e2e8f0",
+            }}
+          >
+            <Text style={{ 
+              color: "#64748b", 
+              fontWeight: "600",
+              fontSize: 15,
+            }}>
+              Cancel
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={handleLogout}
+            style={{
+              flex: 1,
+              backgroundColor: "#ef4444",
+              paddingVertical: 14,
+              borderRadius: 12,
+              alignItems: "center",
+              marginLeft: 12,
+              shadowColor: "#ef4444",
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: 0.3,
+              shadowRadius: 8,
+              elevation: 4,
+            }}
+          >
+            <Text style={{ 
+              color: "white", 
+              fontWeight: "700",
+              fontSize: 15,
+            }}>
+              Logout
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </Animated.View>
+    </View>
+  </Modal>
+</View>
   );
-}
+};
+
+export default ProfileScreen;
