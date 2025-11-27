@@ -244,7 +244,7 @@ export default function Home() {
                   </Text>
                 </View>
               </View>
-              <Text style={styles.orderPrice}>${order.estimated_price ?? 0}</Text>
+              <Text style={styles.orderPrice}>₱{order.estimated_price ?? 0}</Text>
             </View>
           ))
         ) : (
@@ -283,7 +283,7 @@ export default function Home() {
                   <Text style={styles.productRestaurant}>
                     {product.category}
                   </Text>
-                  <Text style={styles.productPrice}>${product.price}</Text>
+                  <Text style={styles.productPrice}>₱{product.price}</Text>
                 </View>
               </View>
             ))
